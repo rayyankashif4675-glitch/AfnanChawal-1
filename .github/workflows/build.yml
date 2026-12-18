@@ -1,0 +1,81 @@
+name: Build APK
+
+on:
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Unzip project
+        run: |
+          mkdir -p project
+          for z in *.zip; do unzip -qo "$z" -d project; done
+
+      - name: Detect project type
+        id: detect
+        run: |
+          FLUTTER=$(find project -name pubspec.yaml -not -path "*/.*" | head -n1)
+          GRADLEW=$(find project -name gradlew | head -n1)
+          SETTINGS=$(find project \( -name settings.gradle -o -name settings.gradle.kts \) | head -n1)
+          if [ -n "$FLUTTER" ]; then
+            echo "type=flutter" >> "$GITHUB_OUTPUT"
+            echo "dir=$(dirname "$FLUTTER")" >> "$GITHUB_OUTPUT"
+          elif [ -n "$GRADLEW" ]; then
+            echo "type=gradlew" >> "$GITHUB_OUTPUT"
+            echo "dir=$(dirname "$GRADLEW")" >> "$GITHUB_OUTPUT"
+          elif [ -n "$SETTINGS" ]; then
+            echo "type=gradle" >> "$GITHUB_OUTPUT"
+            echo "dir=$(dirname "$SETTINGS")" >> "$GITHUB_OUTPUT"
+          else
+            echo "No Flutter or Android project found inside the zip"
+            exit 1
+          fi
+
+      - name: Set up Flutter
+        if: steps.detect.outputs.type == 'flutter'
+        uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+
+      - name: Build Flutter APK
+        if: steps.detect.outputs.type == 'flutter'
+        working-directory: ${{ steps.detect.outputs.dir }}
+        run: |
+          [ -d android ] || flutter create --platforms=android .
+          flutter pub get
+          flutter build apk --release
+
+      - name: Build Android APK (gradlew)
+        if: steps.detect.outputs.type == 'gradlew'
+        working-directory: ${{ steps.detect.outputs.dir }}
+        run: |
+          chmod +x gradlew
+          ./gradlew assembleDebug
+
+      - name: Set up Gradle
+        if: steps.detect.outputs.type == 'gradle'
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "8.7"
+
+      - name: Build Android APK (gradle)
+        if: steps.detect.outputs.type == 'gradle'
+        working-directory: ${{ steps.detect.outputs.dir }}
+        run: gradle assembleDebug
+
+      - name: Upload APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: app-apk
+          path: project/**/*.apk
+          if-no-files-found: error
