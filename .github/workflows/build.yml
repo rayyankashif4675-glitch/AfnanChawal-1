@@ -20,7 +20,11 @@ jobs:
         run: |
           mkdir -p project
           for z in *.zip; do unzip -qo "$z" -d project; done
-
+          
+      - name: Turn off test ads
+        run: |
+          grep -rl "setTestAdsEnabled" project --include=*.java --include=*.kt | xargs sed -i 's/setTestAdsEnabled([^)]*)/setTestAdsEnabled(false)/'
+          grep -rn "setTestAdsEnabled" project --include=*.java --include=*.kt
       - name: Detect project type
         id: detect
         run: |
